@@ -48,48 +48,47 @@ def main()-> None:
         print(f"Data validation error : \n{e}")
         sys.exit(1)
 
-    # print(f"Loading definitions from: {args.functions_definition}")
-    # print(f"Loading inputs from: {args.input}")
-    # print(f"Saving outputs to: {args.output}")
+
     print("Loading the Qwen3-0.6B model...")
     llm = Small_LLM_Model("Qwen/Qwen3-0.6B")
     vocab_path = llm.get_path_to_vocab_file()
     vocab_dict = load_json_file(vocab_path)
 
-    # ###
-    # # ... (inside your main function, after vocab_dict is loaded) ...
-    #
-    # # 1. Define the structural strings we need for JSON
-    # targets = ["{", "\"name\"", ":", ",", "\"parameters\"", "}"]
-    #
-    # print("\n--- VOCABULARY SEARCH ---")
-    # # 2. Loop through our targets
-    # for target in targets:
-    #     print(f"Searching for: '{target}'")
-    #
-    #     # 3. Search the entire 150,000+ item dictionary for matches
-    #     matches = {k: v for k, v in vocab_dict.items() if target in k}
-    #
-    #     # 4. Print the top 5 matches so we can inspect them
-    #     for k, v in list(matches.items())[:5]:
-    #         print(f"  Token ID: {v} -> String: '{k}'")
-    #
-    # print("-------------------------\n")
-    # sys.exit(0)  # Stop the program here so we don't run the rest yet
-    # ###
+
+
     print("Starting generation process...")
+    final_results = []
     for test_case in prompts:
         print(f"\nProcessing prompt: {test_case.prompt}")
-        result = generate_function_call(
+        raw_result_string = generate_function_call(
             llm = llm,
             prompt = test_case.prompt,
+            functions = functions,
             vocab = vocab_dict
         )
-        print(f"Generate JSON: {result}")
-    # id_to_token = {v: k for k, v in vocab_dict.items()}
-    # print(f"Total tokens in vocabulary: {len(id_to_token)}")
-    # brace_tokens = [tok_id for tok_id, text in id_to_token.items() if text == "{"]
-    # print(f"Token IDs for '{{': {brace_tokens}")
+        print(f"Generate JSON: {raw_result_string}")
+        try:
+            parsed_json = json.loads(raw_result_string)
+            output_data = {
+                "prompt": test_case.prompt,
+                "name": parsed_json.get("name"),
+                "parameters": parsed_json.get("parameters", {})
+            }
+            final_results.append(output_data)
+        except json.JSONDecodeError:
+            print(f"Warning: Model output invalid JSON for prompt: {test_case.prompt}")
+            print(f"Raw output was: {raw_result_string}")
+    import os
+    output_dir = os.path.dirname(args.output)
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+    try:
+        with open(args.output, "w", encoding='utf-8') as f:
+            json.dump(final_results, f, indent=4)
+        print("Process Complete! Check your output folder.")
+    except Exception as error:
+        print(f"Error saving to output file: {error}")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

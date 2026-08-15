@@ -1,30 +1,24 @@
-PYTHON ?= python3
-SRC = src
-
-all: run
+all: install run
 
 install:
-    $(PYTHON) -m pip install --upgrade pip
-    $(PYTHON) -m pip install flake8 mypy pydantic numpy
-    uv sync
+	uv sync
 
 run:
-    uv run $(PYTHON) -m $(SRC)
-
+	uv run python -m src
 
 debug:
-    uv run $(PYTHON) -m pdb -m $(SRC)
-
-clean:
-    rm -rf __pycache__ .mypy_cache .ruff_cache .pytest_cache dist/ *.egg-info
-    find . -type f -name "*.pyc" -delete
+	uv run python -m pdb -c continue -m src
 
 lint:
-    flake8 .
-	mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	uv run flake8 .
+	uv run mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 lint-strict:
-	flake8 .
-	mypy . --strict
+	uv run mypy . --strict
+	uv run flake8 .
 
-.PHONY: install run debug clean lint lint-strict all
+clean:
+	rm -rf .pytest_cache .mypy_cache __pycache__ src/__pycache__
+	rm -rf data/output/*.json
+
+.PHONY: all install run debug lint lint-strict clean
