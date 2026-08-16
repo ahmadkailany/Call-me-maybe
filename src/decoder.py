@@ -1,5 +1,5 @@
 import numpy
-from typing import List, Dict, Any
+
 
 
 def mask_logits(logits: list[float], allowed_tokens: list[int]) -> list[float]:
@@ -12,6 +12,62 @@ def mask_logits(logits: list[float], allowed_tokens: list[int]) -> list[float]:
     return masked_logits.tolist()
 
 
+def get_number_tokens(vocab_dict: dict) -> list[int]:
+    """
+    Pre-computes all valid tokens that can make up integers AND floats.
+    Allows digits 0-9, the negative sign '-', and the decimal point '.'.
+    """
+    valid_chars = set("0123456789.-")
+    number_tokens = []
+
+    for token_str, token_id in vocab_dict.items():
+        # Qwen tokenizer sometimes uses raw bytes or special characters,
+        # so we ensure we are only looking at standard decoded strings.
+        try:
+            # Check if EVERY character in the token is a valid number character
+            if token_str and all(char in valid_chars for char in token_str):
+                number_tokens.append(token_id)
+        except Exception:
+            continue
+
+    return number_tokens
+
+
+def get_active_functions(prompt: str, functions: list, valid_function_tokens: dict) -> list[str]:
+    """
+    Tiered dynamic routing to determine which functions should be active
+    based on the user's prompt.
+    """
+    prompt_lower = prompt.lower()
+    active_functions = []
+
+    # TIER 1: Keyword Matching (Highest Priority)
+    for func in functions:
+        name_parts = func.name.replace("fn_", "").split("_")
+        # Check if the name keywords exist in the prompt
+        name_match = any(part in prompt_lower for part in name_parts if len(part) > 2)
+        if name_match:
+            active_functions.append(func.name)
+
+    # TIER 2: Data Type Matching (Fallback if no names matched)
+    if not active_functions:
+        has_numbers = any(char.isdigit() for char in prompt)
+        has_quotes = any(char in prompt for char in ["'", '"'])
+
+        for func in functions:
+            param_types = [p.type.lower() for p in func.parameters.values()]
+            is_numeric_func = any(t in ["int", "integer", "number"] for t in param_types)
+            is_string_func = any(t in ["str", "string"] for t in param_types)
+
+            if (has_numbers and is_numeric_func) or (has_quotes and is_string_func):
+                active_functions.append(func.name)
+
+    # TIER 3: Universal Fallback (Let the LLM guess)
+    if not active_functions:
+        active_functions = list(valid_function_tokens.keys())
+
+    return active_functions
+
 def generate_function_call(llm, prompt: str, functions: list, vocab: dict):
     """The main state machine loop for constrained decoding."""
     raw_input = llm.encode(prompt)
@@ -19,6 +75,19 @@ def generate_function_call(llm, prompt: str, functions: list, vocab: dict):
     prompt_length = len(input_ids)  # We use this to slice the prompt out later!
 
     def get_token_ids(text: str) -> list[int]:
+        """
+        Encodes a string into a list of token IDs using the LLM's tokenizer.
+
+        This function acts defensively: it checks if the underlying tokenizer
+        returns a PyTorch/NumPy Tensor (requiring `.tolist()`) or a standard
+        Python list, ensuring cross-compatibility and preventing AttributeErrors.
+
+        Args:
+            text (str): The raw string (e.g., "{", "name", or a function name) to encode.
+
+        Returns:
+            list[int]: A flat list of integer token IDs representing the input text.
+        """
         encoded = llm.encode(text)
         return encoded.tolist()[0] if hasattr(encoded, 'tolist') else encoded
 
@@ -32,11 +101,11 @@ def generate_function_call(llm, prompt: str, functions: list, vocab: dict):
     QUOTE = get_token_ids('"')
 
     # 2. Integer Tokens Pre-computation
-    INT_TOKENS = []
-    for text, tok_id in vocab.items():
-        clean_text = text.strip('Ġ Ċ\n"')
-        if clean_text.isdigit() or clean_text == "-":
-            INT_TOKENS.append(tok_id)
+    INT_TOKENS = get_number_tokens(vocab)
+    # for text, tok_id in vocab.items():
+    #     clean_text = text.strip('Ġ Ċ\n"')
+    #     if clean_text.isdigit() or clean_text == "-":
+    #         INT_TOKENS.append(tok_id)
 
     # 3. Dynamic Name Pre-computation (NO QUOTES)
     valid_function_tokens = {}
@@ -47,34 +116,8 @@ def generate_function_call(llm, prompt: str, functions: list, vocab: dict):
         for param_name in func.parameters.keys():
             valid_param_tokens[func.name][param_name] = get_token_ids(param_name)
 
-
-    # --- 100% SCHEMA-DRIVEN DYNAMIC INTENT ROUTING ---
-    prompt_lower = prompt.lower()
-    has_numbers = any(char.isdigit() for char in prompt)
-    has_quotes = any(char in prompt for char in ["'", '"'])
-
-    active_functions = []
-
-    for func in functions:
-        # Check parameter types declared in the function schema
-        param_types = [p.type.lower() for p in func.parameters.values()]
-
-        is_numeric_func = any(t in ["int", "integer", "number"] for t in param_types)
-        is_string_func = any(t in ["str", "string"] for t in param_types)
-
-        # Match function name words against prompt words
-        name_parts = func.name.replace("fn_", "").split("_")
-        name_match = any(part in prompt_lower for part in name_parts if len(part) > 2)
-
-        # Match based on data types found in prompt vs schema
-        type_match = (has_numbers and is_numeric_func) or (has_quotes and is_string_func)
-
-        if name_match or type_match:
-            active_functions.append(func.name)
-
-    # Universal fallback
-    if not active_functions:
-        active_functions = list(valid_function_tokens.keys())
+    # --- 100% TIERED DYNAMIC ROUTING ---
+    active_functions = get_active_functions(prompt, functions, valid_function_tokens)
 
     # State Variables
     current_token_index = 0
@@ -197,6 +240,11 @@ def generate_function_call(llm, prompt: str, functions: list, vocab: dict):
         masked = mask_logits(logits, allowed_tokens)
         best_token_id = int(numpy.argmax(masked))
         input_ids.append(best_token_id)
+
+        # # --- DEBUG TRACE ---
+        # chosen_word = llm.decode([best_token_id])
+        # print(f"State: {current_state:25} | Token Picked: '{chosen_word}' | Next: {next_state}")
+        # # -------------------
 
         # --- POST-DECISION ---
         if current_state == "EXPECT_QUOTE_BEFORE_PARAM":

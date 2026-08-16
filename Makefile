@@ -20,5 +20,6 @@ lint-strict:
 clean:
 	rm -rf .pytest_cache .mypy_cache __pycache__ src/__pycache__
 	rm -rf data/output/*.json
+	rm -rf .venv
 
 .PHONY: all install run debug lint lint-strict clean
