@@ -4,6 +4,7 @@ install:
 	uv sync
 
 run:
+	@echo "Running the LLM Function Calling Engine..."
 	uv run python -m src
 
 debug:

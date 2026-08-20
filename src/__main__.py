@@ -1,13 +1,27 @@
 import argparse
 import json
 import sys
+import os
 from pydantic import ValidationError
 from .schemas import FunctionDefinition, PromptCheck
 from .decoder import generate_function_call
 from llm_sdk import Small_LLM_Model
 
 def load_json_file(filepath: str):
-    """Loads and pareses JSON file, Handling errors gracefully"""
+    """
+    Loads and parses a JSON file with graceful error handling.
+
+    This function attempts to open and load the contents of a JSON file from the
+    specified path. If the file does not exist or contains invalid JSON syntax,
+    it prints a descriptive error message and terminates the program safely using
+    `sys.exit(1)` rather than throwing an unhandled traceback.
+
+    Args:
+        filepath (str): The relative or absolute path to the target JSON file.
+
+    Returns:
+        Any: The parsed JSON data (typically a dict or list) loaded into Python objects.
+    """
     try:
         with open(filepath, 'r', encoding = 'utf-8') as f:
             return json.load(f)
@@ -78,7 +92,7 @@ def main()-> None:
         except json.JSONDecodeError:
             print(f"Warning: Model output invalid JSON for prompt: {test_case.prompt}")
             print(f"Raw output was: {raw_result_string}")
-    import os
+
     output_dir = os.path.dirname(args.output)
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)

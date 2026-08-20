@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Function Calling LLM Processor"
 requires-python = ">=3.10"
 dependencies = [
+    "mypy>=1.0.0",
+    "flake8>=5.0.0",
     "numpy>=1.20.0",
     "pydantic>=2.0.0",
     "torch>=2.0.0",
