@@ -1,2 +1,9 @@
 /data/output/
 /llm_sdk/
+/src/__pycache__/
+/src/.mypy_cache/
+.idea/
+.venv/
+.vscode/
+/data/output/
+/moulinette/

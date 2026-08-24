@@ -8,8 +8,7 @@ dependencies = [
     "flake8>=5.0.0",
     "numpy>=1.20.0",
     "pydantic>=2.0.0",
-    "torch>=2.0.0",
-    "transformers>=4.0.0",
+    "llm-sdk",
 ]
 
 [tool.mypy]
@@ -19,6 +18,15 @@ warn_unused_ignores = true
 ignore_missing_imports = true
 disallow_untyped_defs = true
 check_untyped_defs = true
+
+
+[tool.uv.workspace]
+members = [
+    "llm_sdk",
+]
+
+[tool.uv.sources]
+llm-sdk = { workspace = true }
 
 [[tool.mypy.overrides]]
 module = "llm_sdk.*"
