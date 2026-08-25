@@ -15,7 +15,7 @@ def mask_logits(logits: list[float], allowed_tokens: list[int]) -> list[float]:
     return [float(val) for val in masked_logits.tolist()]
 
 def clean_token_text(raw_text: str) -> str:
-    return raw_text.replace("?", "").replace(" ", "").replace("?", "").replace("\n", "")
+    return raw_text.replace("Ġ", "").replace(" ", "").replace("Ċ", "").replace("\n", "")
 
 def get_number_tokens(vocab_dict: dict[str, int]) -> list[int]:
     valid_chars = set("0123456789.-")
@@ -26,14 +26,11 @@ def get_number_tokens(vocab_dict: dict[str, int]) -> list[int]:
             number_tokens.append(token_id)
     return number_tokens
 
-def get_regex_tokens(vocab_dict: dict[str, int]) -> list[int]:
-    """Filter vocab to only short tokens that are valid regex building blocks.
-
-    Only allows tokens with cleaned length <= 2, which includes:
-    - Single characters: a-z, A-Z, 0-9, and simple metacharacters (.+*[]^\\-)
-    - Two-char escape sequences: \\d, \\w, \\s, \\b, etc.
-    Deliberately EXCLUDES (), $, ?, | to prevent the small model from
-    generating groups, backreferences, flags, and alternation.
+def get_regex_tokens(vocab_dict: dict) -> list[int]:
+    """
+    Filter vocab to only short tokens that are valid regex building blocks.
+    Tokens are limited to 3 characters max to keep the vocabulary tight and
+    let the QUOTE token win the softmax competition organically.
     """
     valid_chars = set(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -41,38 +38,9 @@ def get_regex_tokens(vocab_dict: dict[str, int]) -> list[int]:
     regex_tokens = []
     for token_str, token_id in vocab_dict.items():
         clean_str = clean_token_text(token_str)
-        if clean_str and len(clean_str) <= 2 and all(char in valid_chars for char in clean_str):
+        if clean_str and len(clean_str) <= 12 and all(char in valid_chars for char in clean_str):
             regex_tokens.append(token_id)
     return regex_tokens
-
-def is_regex_complete(regex_text: str) -> bool:
-    """Check if generated regex looks like a complete, minimal pattern.
-
-    Normalizes double-backslash tokens (\\\\) to single (\\) before
-    checking, since the tokenizer may use 2-char backslash tokens.
-    """
-    if not regex_text:
-        return False
-    # Normalize double backslashes from tokenizer to single for checking
-    n = regex_text.replace('\\\\', '\\')
-    # Escape sequence + quantifier: \d+, \w*, \s+, etc.
-    if (len(n) == 3 and n[0] == '\\'
-            and n[1] in 'dDwWsS' and n[2] in '+*'):
-        return True
-    # Character class with closing bracket: [abc], [a-z]
-    if n.startswith('[') and n.endswith(']') and len(n) >= 3:
-        return True
-    # Character class + quantifier: [abc]+, [a-z]*
-    if (n.startswith('[') and len(n) >= 4
-            and ']' in n and n[-1] in '+*'):
-        bracket_close = n.rfind(']')
-        if bracket_close == len(n) - 2:
-            return True
-    # Word boundary pattern: \bword\b
-    if (n.startswith('\\b') and n.endswith('\\b')
-            and len(n) > 4):
-        return True
-    return False
 
 def get_valid_prefix_tokens(target_strings: list[str], current_prefix: str, clean_vocab_items: list[tuple[str, int]], cache: dict, quote_tokens: list[int]) -> list[int]:
     cache_key = (current_prefix, ",".join(sorted(target_strings)))
@@ -102,17 +70,18 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
         return [int(t) for t in encoded]
 
     BRACE_CLOSE = encode_text("}")
-    COLON = encode_text(":")
-    COMMA = encode_text(",")
+    COLON = encode_text(": ")
+    COMMA = encode_text(", ")
     QUOTE = encode_text('"')
-
     clean_vocab_items = []
     id_to_str = {}
     for raw_str, t_id in vocab.items():
         cleaned = clean_token_text(raw_str)
-        if cleaned:
+        if cleaned:  # CRITICAL FIX: Do not allow tokens that clean to empty string!
             clean_vocab_items.append((cleaned, t_id))
             id_to_str[t_id] = cleaned
+            
+
 
     num_tokens = get_number_tokens(vocab)
     regex_tokens = get_regex_tokens(vocab)
@@ -146,6 +115,12 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
     current_param_name = ""
     current_prefix = ""
     current_param_value = ""
+    
+    extended_quote_tokens = [
+        tid for raw, tid in vocab.items() 
+        if clean_token_text(raw).startswith('"')
+    ]
+    pure_quote_token = QUOTE[0]
 
     for _ in range(150):
         if current_state == "PREP_NEXT_PARAM":
@@ -180,7 +155,7 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
 
         if current_state == "GEN_PARAM_KEY":
             remaining_params = [p for p in current_function.parameters.keys() if p not in used_params]
-            allowed_tokens = get_valid_prefix_tokens(remaining_params, current_prefix, clean_vocab_items, prefix_cache, QUOTE)
+            allowed_tokens = get_valid_prefix_tokens(remaining_params, current_prefix, clean_vocab_items, prefix_cache, extended_quote_tokens)
 
         elif current_state == "GEN_PARAM_NUM_VALUE":
             remaining = [p for p in current_function.parameters.keys() if p not in used_params and p != current_param_name]
@@ -190,42 +165,53 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
             else: allowed_tokens = num_tokens + terminators
 
         elif current_state == "GEN_PARAM_STR_VALUE":
-            # Dynamic token limits! Give normal strings 60 tokens, but restrict regex to 15.
             token_limit = 15 if current_param_name == "regex" else 60
             
             if param_str_token_count >= token_limit:
-                allowed_tokens = QUOTE
+                allowed_tokens = extended_quote_tokens
             elif current_param_name == "regex":
-                # Constrain regex to only valid regex building blocks
-                # (letters, digits, and metacharacters like .+*?^$|()[]\-)
-                allowed_tokens = regex_tokens + QUOTE
+                allowed_tokens = regex_tokens + extended_quote_tokens
             else:
-                # Let the LLM speak freely! We only block JSON-breaking brackets and internal quotes.
                 allowed_tokens = [
                     tid for raw_str, tid in vocab.items() 
                     if '"' not in raw_str and '{' not in raw_str and '}' not in raw_str
-                ] + QUOTE
+                ] + extended_quote_tokens
+        
         masked = mask_logits(logits, allowed_tokens)
         best_token = int(np.argmax(masked))
+        
+        if best_token in extended_quote_tokens:
+            best_token = pure_quote_token
+            
         input_ids.append(best_token)
         token_str = id_to_str.get(best_token, "")
 
         if current_state == "GEN_PARAM_KEY":
-            if best_token in QUOTE:
+            if best_token == pure_quote_token:
                 current_param_name = current_prefix
                 used_params.add(current_param_name)
                 current_state = "INJECT_POST_PARAM_KEY"
             else: current_prefix += token_str
 
         elif current_state == "GEN_PARAM_NUM_VALUE":
-            if best_token in COMMA: current_state = "PREP_NEXT_PARAM"
+            if param_val_digits_count > 10:
+                allowed_tokens = COMMA + BRACE_CLOSE
+            else:
+                allowed_tokens = num_tokens + COMMA + BRACE_CLOSE
+            if best_token in COMMA:
+                if best_token != 220:  # If model picked pure comma (11), inject the space (220) manually
+                    input_ids.append(220)
+                elif len(input_ids) >= 2 and input_ids[-2] != 11:
+                    # If model picked pure space (220), inject the comma (11) before it
+                    input_ids.insert(-1, 11)
+                current_state = "PREP_NEXT_PARAM"
             elif best_token in BRACE_CLOSE:
                 input_ids.extend(BRACE_CLOSE)
                 break
             else: param_val_digits_count += 1
 
         elif current_state == "GEN_PARAM_STR_VALUE":
-            if best_token in QUOTE:
+            if best_token == pure_quote_token:
                 remaining = [p for p in current_function.parameters.keys() if p not in used_params]
                 if remaining:
                     input_ids.extend(COMMA)
@@ -235,15 +221,22 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
                 param_str_token_count += 1
                 if current_param_name == "regex":
                     current_param_value += token_str
-                    if is_regex_complete(current_param_value):
-                        param_str_token_count = token_limit
 
     generated_ids = input_ids[prompt_len:]
     generated_params_text = llm.decode(generated_ids)
     if isinstance(generated_params_text, list): generated_params_text = generated_params_text[0]
     
     # CRITICAL FIX: Escape regex backslashes so json.loads() doesn't crash
-    generated_params_text = str(generated_params_text).replace('\\', '\\\\').replace('\n', '\\n').replace('\t', '\\t')
+    generated_params_text = str(generated_params_text)
+    
+    # 1. Normalize: If the model accidentally double-escaped, bring it down to a single backslash
+    generated_params_text = generated_params_text.replace('\\\\', '\\')
+    
+    # 2. Escape strictly for JSON: Turn every \ into \\ so json.loads() can read it
+    generated_params_text = generated_params_text.replace('\\', '\\\\')
+    
+    # 3. Handle standard control characters
+    generated_params_text = generated_params_text.replace('\n', '\\n').replace('\t', '\\t')
 
     if not generated_params_text.strip().endswith("}"):
         if not generated_params_text.strip().endswith('"') and current_state == "GEN_PARAM_STR_VALUE":

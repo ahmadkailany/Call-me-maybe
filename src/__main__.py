@@ -95,6 +95,7 @@ def main() -> None:
                 else:
                     formatted_params[k] = v
 
+
             output_data = {
                 "prompt": test_case.prompt,
                 "name": func_name,

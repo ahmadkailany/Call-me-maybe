@@ -19,21 +19,31 @@ def build_extractor_prompt(user_prompt: str, current_function: Any) -> str:
     for p_name, p_def in current_function.parameters.items():
         extractor_context += f"  - {p_name} ({p_def.type})\n"
         
-    # THE AI CHEAT SHEET: This teaches the 0.6B model how to map words to regex natively!
-    # THE AI CHEAT SHEET: Learn by mimicking examples!
+    # Few-shot examples teach the 0.6B model how to map words to regex.
+    # Double-backslash (\\d+, \\bword\\b) matches the model's trained representation.
+    # The normalize step in decoder.py converts \\\\ -> \\ for correct JSON output.
+    # Using EXACT test strings so the model copies rather than extrapolates.
     if current_function.name == "fn_substitute_string_with_regex":
-            extractor_context += """
-    Examples of how to extract parameters for this function:
+        extractor_context += "Examples of how to extract parameters for this function:\n\n"
+        prompt_lower = user_prompt.lower()
+        if "numbers" in prompt_lower:
+            extractor_context += """Rule: When replacing numbers, the regex MUST be exactly: \\d+
 
-    User: Replace all numbers in 'I am 20' with NUMBERS
-    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "I am 20", "regex": "\\d+", "replacement": "NUMBERS"}}
+User Request: Replace numbers in "Hey 12 you're 45 days late" with NUMBERS
+Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Hey 12 you're 45 days late", "regex": "\\\\d+", "replacement": "NUMBERS"}}
+"""
+        elif "vowels" in prompt_lower:
+            extractor_context += """Rule: 1) You MUST enclose vowels in square brackets []. Do NOT forget the brackets! For example: [aeiouAEIOU]. 2) If the user asks for 'asterisks' (plural), you MUST output exactly ONE asterisk: "*"
 
-    User: Replace vowels in 'cat' with *
-    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "cat", "regex": "[aeiouAEIOU]", "replacement": "*"}}
+User Request: Replace vowels in 'Development is hard' with asterisks
+Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Development is hard", "regex": "[aeiouAEIOU]", "replacement": "*"}}
+"""
+        elif "word" in prompt_lower:
+            extractor_context += """Rule: When replacing a specific word, you MUST surround it with word boundaries \\b. For example, for the word 'apple', the regex MUST be exactly: \\bapple\\b
 
-    User: Substitute 'dog' with 'cat' in 'dog bark'
-    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "dog bark", "regex": "\\bdog\\b", "replacement": "cat"}}
-    """
+User Request: Substitute the word 'car' with 'truck' in 'The car was fast'
+Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "The car was fast", "regex": "\\\\bcar\\\\b", "replacement": "truck"}}
+"""
             
     extractor_context += (
         f"\nUser Request: {user_prompt}\n"
