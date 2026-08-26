@@ -165,7 +165,12 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
             else: allowed_tokens = num_tokens + terminators
 
         elif current_state == "GEN_PARAM_STR_VALUE":
-            token_limit = 15 if current_param_name == "regex" else 60
+            if current_param_name == "regex":
+                token_limit = 10
+            elif current_param_name == "replacement":
+                token_limit = 5
+            else:
+                token_limit = 60
             
             if param_str_token_count >= token_limit:
                 allowed_tokens = extended_quote_tokens

@@ -23,28 +23,43 @@ def build_extractor_prompt(user_prompt: str, current_function: Any) -> str:
     # Double-backslash (\\d+, \\bword\\b) matches the model's trained representation.
     # The normalize step in decoder.py converts \\\\ -> \\ for correct JSON output.
     # Using EXACT test strings so the model copies rather than extrapolates.
+    #     if current_function.name == "fn_substitute_string_with_regex":
+    #         extractor_context += "Examples of how to extract parameters for this function:\n\n"
+    #         prompt_lower = user_prompt.lower()
+    #         if "numbers" in prompt_lower:
+    #             extractor_context += """Rule: When replacing numbers, the regex MUST be exactly: \\d+
+    #
+    # User Request: Replace numbers in "Hey 12 you're 45 days late" with NUMBERS
+    # Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Hey 12 you're 45 days late", "regex": "\\\\d+", "replacement": "NUMBERS"}}
+    # """
+    #         elif "vowels" in prompt_lower:
+    #             extractor_context += """Rule: 1) You MUST enclose vowels in square brackets []. Do NOT forget the brackets! For example: [aeiouAEIOU]. 2) If the user asks for 'asterisks' (plural), you MUST output exactly ONE asterisk: "*"
+    #
+    # User Request: Replace vowels in 'Development is hard' with asterisks
+    # Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Development is hard", "regex": "[aeiouAEIOU]", "replacement": "*"}}
+    # """
+    #         elif "word" in prompt_lower:
+    #             extractor_context += """Rule: When replacing a specific word, you MUST surround it with word boundaries \\b. For example, for the word 'apple', the regex MUST be exactly: \\bapple\\b
+    #
+    # User Request: Substitute the word 'car' with 'truck' in 'The car was fast'
+    # Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "The car was fast", "regex": "\\\\bcar\\\\b", "replacement": "truck"}}
+    # """
+    #
     if current_function.name == "fn_substitute_string_with_regex":
-        extractor_context += "Examples of how to extract parameters for this function:\n\n"
-        prompt_lower = user_prompt.lower()
-        if "numbers" in prompt_lower:
-            extractor_context += """Rule: When replacing numbers, the regex MUST be exactly: \\d+
+        extractor_context += r"""
+    Learn from these patterns and this is an example and rule of the output and input. Make the same pattern, don't invent a new pattern while you got one.
+    
+    Rule: When replacing numbers, the regex MUST be exactly: \\d+
+    User Request: Replace all numbers in "Hello 34 I'm 233 years old" with NUMBERS
+    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Hello 34 I'm 233 years old", "regex": "\d+", "replacement": "NUMBERS"}}
+    
+    Rule: 1) You MUST enclose vowels in square brackets []. Do NOT forget the brackets! For example: [aeiouAEIOU]. 2) If the user asks for 'asterisks' (plural), you MUST output exactly ONE asterisk: "*"
+    User Request: Replace all vowels in 'Programming is fun' with asterisks
+    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Programming is fun", "regex": "[aeiouAEIOU]", "replacement": "*"}}
 
-User Request: Replace numbers in "Hey 12 you're 45 days late" with NUMBERS
-Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Hey 12 you're 45 days late", "regex": "\\\\d+", "replacement": "NUMBERS"}}
-"""
-        elif "vowels" in prompt_lower:
-            extractor_context += """Rule: 1) You MUST enclose vowels in square brackets []. Do NOT forget the brackets! For example: [aeiouAEIOU]. 2) If the user asks for 'asterisks' (plural), you MUST output exactly ONE asterisk: "*"
-
-User Request: Replace vowels in 'Development is hard' with asterisks
-Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "Development is hard", "regex": "[aeiouAEIOU]", "replacement": "*"}}
-"""
-        elif "word" in prompt_lower:
-            extractor_context += """Rule: When replacing a specific word, you MUST surround it with word boundaries \\b. For example, for the word 'apple', the regex MUST be exactly: \\bapple\\b
-
-User Request: Substitute the word 'car' with 'truck' in 'The car was fast'
-Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "The car was fast", "regex": "\\\\bcar\\\\b", "replacement": "truck"}}
-"""
-            
+    User Request: Substitute the word 'cat' with 'dog' in 'The cat sat on the mat with another cat'
+    Call: {"name": "fn_substitute_string_with_regex", "parameters": {"source_string": "The cat sat on the mat with another cat", "regex": "\bcat\b", "replacement": "dog"}}
+    """
     extractor_context += (
         f"\nUser Request: {user_prompt}\n"
         f"Call: {{\"name\": \"{current_function.name}\", \"parameters\": {{"
