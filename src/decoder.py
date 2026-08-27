@@ -80,8 +80,6 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
         if cleaned:  # CRITICAL FIX: Do not allow tokens that clean to empty string!
             clean_vocab_items.append((cleaned, t_id))
             id_to_str[t_id] = cleaned
-            
-
 
     num_tokens = get_number_tokens(vocab)
     regex_tokens = get_regex_tokens(vocab)
@@ -158,36 +156,40 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
             allowed_tokens = get_valid_prefix_tokens(remaining_params, current_prefix, clean_vocab_items, prefix_cache, extended_quote_tokens)
 
         elif current_state == "GEN_PARAM_NUM_VALUE":
-            remaining = [p for p in current_function.parameters.keys() if p not in used_params and p != current_param_name]
+            remaining = [p for p in current_function.parameters.keys()
+                         if p not in used_params and p != current_param_name]
             terminators = COMMA if remaining else BRACE_CLOSE
-            if param_val_digits_count == 0: allowed_tokens = num_tokens
-            elif param_val_digits_count > 10: allowed_tokens = terminators
-            else: allowed_tokens = num_tokens + terminators
+            if param_val_digits_count == 0:
+                allowed_tokens = num_tokens
+            elif param_val_digits_count > 10:
+                allowed_tokens = terminators
+            else:
+                allowed_tokens = num_tokens + terminators
 
         elif current_state == "GEN_PARAM_STR_VALUE":
             if current_param_name == "regex":
-                token_limit = 10
+                token_limit = 15
             elif current_param_name == "replacement":
                 token_limit = 5
             else:
                 token_limit = 60
-            
+
             if param_str_token_count >= token_limit:
                 allowed_tokens = extended_quote_tokens
             elif current_param_name == "regex":
                 allowed_tokens = regex_tokens + extended_quote_tokens
             else:
                 allowed_tokens = [
-                    tid for raw_str, tid in vocab.items() 
+                    tid for raw_str, tid in vocab.items()
                     if '"' not in raw_str and '{' not in raw_str and '}' not in raw_str
                 ] + extended_quote_tokens
-        
+
         masked = mask_logits(logits, allowed_tokens)
         best_token = int(np.argmax(masked))
-        
+
         if best_token in extended_quote_tokens:
             best_token = pure_quote_token
-            
+
         input_ids.append(best_token)
         token_str = id_to_str.get(best_token, "")
 
@@ -196,7 +198,8 @@ def generate_function_call(llm: Any, prompt: str, functions: list[Any], vocab: d
                 current_param_name = current_prefix
                 used_params.add(current_param_name)
                 current_state = "INJECT_POST_PARAM_KEY"
-            else: current_prefix += token_str
+            else:
+                current_prefix += token_str
 
         elif current_state == "GEN_PARAM_NUM_VALUE":
             if param_val_digits_count > 10:
