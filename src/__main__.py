@@ -30,8 +30,9 @@ def load_json_file(filepath: str) -> Any:
     except FileNotFoundError:
         print(f"Error: the file {filepath} was not found.")
         sys.exit(1)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as e:
         print(f"Error: The file {filepath} contains invalid JSON")
+        print(f"Error details: {e}")
         sys.exit(1)
 
 

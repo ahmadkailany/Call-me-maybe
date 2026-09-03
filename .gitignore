@@ -7,3 +7,4 @@
 .vscode/
 /data/output/
 /moulinette/
+src/prompt_trace.py
