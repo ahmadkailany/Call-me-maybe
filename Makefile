@@ -13,6 +13,10 @@ run:
 debug:
 	uv run python -m pdb -c continue -m src
 
+processing:
+	@echo "Running the LLM Function Calling Engine in processing mode..."
+	uv run python -m src --debug
+
 lint:
 	uv run -m flake8 $(SRCS_PATH)
 	uv run -m mypy $(SRCS_PATH) --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs

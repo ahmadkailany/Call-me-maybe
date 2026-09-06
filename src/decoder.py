@@ -1,7 +1,9 @@
 """Constrained decoding engine and state machine for LLM function calling."""
 from typing import Any
 import numpy as np
+import re
 from .context_gen import build_extractor_prompt, build_router_prompt
+from .visualizer import DecodingVisualizer
 
 
 def mask_logits(logits: list[float], allowed_tokens: list[int]) -> list[float]:
@@ -79,9 +81,9 @@ def get_valid_prefix_tokens(
     return allowed
 
 
-def get_clean_logits(llm: Any, input_ids: list[int]) -> list[float]:
+def get_clean_logits(llm: Any, input_ids: list[int]) -> list[float | int]:
     """Retrieves normalized flat logits list from LLM SDK."""
-    logits = llm.get_logits_from_input_ids(input_ids)
+    logits: list[float | int] = llm.get_logits_from_input_ids(input_ids)
     if hasattr(logits, "tolist"):
         logits = logits.tolist()
         if isinstance(logits[0], list):
@@ -90,11 +92,13 @@ def get_clean_logits(llm: Any, input_ids: list[int]) -> list[float]:
 
 
 def generate_function_call(
-    llm: Any, prompt: str, functions: list[Any], vocab: dict[str, int]
+    llm: Any, prompt: str, functions: list[Any],
+    vocab: dict[str, int], visualize: bool = False
 ) -> str:
     """Executes 2-phase constrained decoding to generate JSON tool calls."""
 
     def encode_text(text: str) -> list[int]:
+        """Encodes text into token IDs using the LLM's tokenizer."""
         encoded = llm.encode(text)
         if hasattr(encoded, "tolist"):
             res = encoded.tolist()
@@ -154,7 +158,10 @@ def generate_function_call(
         (f for f in functions if f.name == current_prefix), None
     )
     if not current_function:
-        current_function = functions[0]
+        if not functions:
+            raise ValueError("No functions available")
+        raise ValueError(f"Model generated invalid function name: "
+                         f"'{current_prefix}'")
 
     # === PHASE 2: EXTRACTOR ===
     extractor_text = build_extractor_prompt(prompt, current_function)
@@ -179,6 +186,13 @@ def generate_function_call(
     ]
     pure_quote_token = quote[0]
 
+    viz = DecodingVisualizer() if visualize else None
+    if viz:
+        viz.print_header(prompt, current_function.name)
+
+    accumulated_preview = (
+        f'{{"name": "{current_function.name}", "parameters": {{'
+    )
     for _ in range(150):
         if current_state == "PREP_NEXT_PARAM":
             remaining = [
@@ -251,7 +265,7 @@ def generate_function_call(
             if current_param_name == "regex":
                 token_limit = 15
             elif current_param_name == "replacement":
-                token_limit = 5
+                token_limit = 20
             else:
                 token_limit = 60
 
@@ -266,14 +280,34 @@ def generate_function_call(
         if is_regex_start:
             for tid in bracket_open_tokens:
                 masked[tid] += 5.5
+        if (
+            current_state == "GEN_PARAM_NUM_VALUE"
+            and param_val_digits_count == 0
+        ):
+            for tid in allowed_tokens:
+                token_text = id_to_str.get(tid, "")
+                if token_text.startswith("-") and token_text in prompt:
+                    masked[tid] += 4.5
         best_token = int(np.argmax(masked))
+
+        # if debug_flag:
+        #     print(f"Current state: {current_state}, "
+        #           f"best token: {best_token}, "
+        #           f"token text: '{id_to_str.get(best_token, '')}'")
 
         if best_token in extended_quote_tokens:
             best_token = pure_quote_token
 
         input_ids.append(best_token)
         token_str = id_to_str.get(best_token, "")
-
+        if viz and allowed_tokens:
+            accumulated_preview += token_str
+            viz.log_step(
+                state=current_state,
+                allowed_count=len(allowed_tokens),
+                token_str=token_str,
+                accumulated=accumulated_preview,
+            )
         if current_state == "GEN_PARAM_KEY":
             if best_token == pure_quote_token:
                 current_param_name = current_prefix
@@ -328,7 +362,21 @@ def generate_function_call(
             generated_params_text += '"'
         generated_params_text += "}}"
 
-    return (
+    full_json = (
         f'{{"name": "{current_function.name}", "parameters": {{'
         + generated_params_text
     )
+    prompt_numbers = set(re.findall(r"-?\d+\.?\d*", prompt))
+    generated_numbers = set(re.findall(r"-?\d+\.?\d*", full_json))
+    invalid_numbers = (generated_numbers - prompt_numbers -
+                       {"0", "0.0", "1", "1.0"})
+
+    if invalid_numbers:
+        raise ValueError(
+            f"Generated parameter values {invalid_numbers} do not appear in "
+            f"prompt: '{prompt}'"
+        )
+    if viz:
+        viz.print_footer(full_json)
+
+    return full_json
