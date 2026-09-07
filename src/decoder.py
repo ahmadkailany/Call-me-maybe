@@ -133,11 +133,14 @@ def generate_function_call(
         for raw_str, tid in vocab.items()
         if clean_token_text(raw_str) == "["
     ]
-
+    viz = DecodingVisualizer() if visualize else None
     # === PHASE 1: ROUTER ===
     router_text = build_router_prompt(prompt, functions)
     router_ids = encode_text(router_text)
     current_prefix = ""
+
+    if viz:
+        viz.print_router_header(prompt)
 
     for _ in range(50):
         logits = get_clean_logits(llm, router_ids)
@@ -153,6 +156,13 @@ def generate_function_call(
         if best_token in quote:
             break
         current_prefix += id_to_str.get(best_token, "")
+        if viz:
+            viz.log_step(
+                state="PHASE 1: ROUTER",
+                allowed_count=len(allowed_tokens),
+                token_str=id_to_str.get(best_token, ""),
+                accumulated=current_prefix
+            )
 
     current_function = next(
         (f for f in functions if f.name == current_prefix), None
@@ -186,9 +196,8 @@ def generate_function_call(
     ]
     pure_quote_token = quote[0]
 
-    viz = DecodingVisualizer() if visualize else None
     if viz:
-        viz.print_header(prompt, current_function.name)
+        viz.print_generation_header(prompt)
 
     accumulated_preview = (
         f'{{"name": "{current_function.name}", "parameters": {{'
@@ -306,6 +315,7 @@ def generate_function_call(
                 state=current_state,
                 allowed_count=len(allowed_tokens),
                 token_str=token_str,
+
                 accumulated=accumulated_preview,
             )
         if current_state == "GEN_PARAM_KEY":

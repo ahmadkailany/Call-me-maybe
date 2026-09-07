@@ -1,5 +1,3 @@
-"""Terminal visualizer using rich for constrained decoding inspection."""
-
 from pydantic import BaseModel, ConfigDict, Field
 from rich.console import Console
 from rich.panel import Panel
@@ -9,23 +7,45 @@ from rich.syntax import Syntax
 class DecodingVisualizer(BaseModel):
     """Manages formatted terminal visualization for LLM decoding steps."""
 
-    # Tell Pydantic to accept the non-standard rich Console object
     model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    # Initialize the rich console as a Pydantic Field
     console: Console = Field(default_factory=Console)
 
-    def print_header(self, prompt: str, function_name: str) -> None:
-        """Displays header panel with prompt context and routed tool."""
+    def print_router_header(self, prompt: str) -> None:
+        """Displays header panel for Phase 1: Routing."""
         content = (
-            f"[bold cyan]Input Prompt:[/bold cyan] {prompt}\n"
-            f"[bold magenta]Routed Tool :[/bold magenta] {function_name}"
+            f"\n[bold cyan]Input Prompt:[/bold cyan] {prompt}\n"
+            f"[bold magenta]Status :[/bold magenta] "
+            f"? Routing... (Finding best tool)\n"
         )
         self.console.print(
             Panel(
                 content,
-                title="[bold green]Constrained Decoding[/bold green]",
+                title="[bold blue]PHASE 1: Tool Routing[/bold blue]",
                 border_style="bright_blue",
+                expand=False,
+            )
+        )
+        header_text = (
+            f"[bold yellow]{'STATE':<24}[/bold yellow] | "
+            f"[bold cyan]{'ALLOWED':<8}[/bold cyan] | "
+            f"[bold green]{'TOKEN':<10}[/bold green] | "
+            f"[bold white]ACCUMULATED TOOL NAME[/bold white]"
+        )
+        self.console.print(header_text)
+        self.console.print("[dim]" + "-" * 96 + "[/dim]")
+
+    def print_generation_header(self, function_name: str) -> None:
+        """Displays header panel for Phase 2: JSON Generation."""
+
+        self.console.print("\n")
+        content = "\n[bold magenta]Selected Tool: [/bold magenta]"
+        content += f"[bold]{function_name}[/bold]\n"
+        title = "PHASE 2: JSON Constrained Decoding"
+        self.console.print(
+            Panel(
+                content,
+                title=f"[bold green]{title}[/bold green]",
+                border_style="green",
                 expand=False,
             )
         )
@@ -36,7 +56,7 @@ class DecodingVisualizer(BaseModel):
             f"[bold white]ACCUMULATED JSON[/bold white]"
         )
         self.console.print(header_text)
-        self.console.print("[dim]" + "-" * 76 + "[/dim]")
+        self.console.print("[dim]" + "-" * 96 + "[/dim]")
 
     def log_step(
         self,
