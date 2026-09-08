@@ -1,5 +1,4 @@
-"""Constrained decoding engine and state machine for LLM function calling."""
-from typing import Any
+from typing import Any, cast
 import numpy as np
 import re
 from .context_gen import build_extractor_prompt, build_router_prompt
@@ -83,12 +82,15 @@ def get_valid_prefix_tokens(
 
 def get_clean_logits(llm: Any, input_ids: list[int]) -> list[float | int]:
     """Retrieves normalized flat logits list from LLM SDK."""
-    logits: list[float | int] = llm.get_logits_from_input_ids(input_ids)
-    if hasattr(logits, "tolist"):
-        logits = logits.tolist()
-        if isinstance(logits[0], list):
-            return logits[0]
-    return logits
+    raw_logits = llm.get_logits_from_input_ids(input_ids)
+    if hasattr(raw_logits, "tolist"):
+        raw_logits = raw_logits.tolist()
+
+    if (isinstance(raw_logits, list) and len(raw_logits) > 0
+            and isinstance(raw_logits[0], list)):
+        return cast(list[float | int], raw_logits[0])
+
+    return cast(list[float | int], raw_logits)
 
 
 def generate_function_call(
@@ -133,8 +135,8 @@ def generate_function_call(
         for raw_str, tid in vocab.items()
         if clean_token_text(raw_str) == "["
     ]
+
     viz = DecodingVisualizer() if visualize else None
-    # === PHASE 1: ROUTER ===
     router_text = build_router_prompt(prompt, functions)
     router_ids = encode_text(router_text)
     current_prefix = ""
@@ -173,7 +175,6 @@ def generate_function_call(
         raise ValueError(f"Model generated invalid function name: "
                          f"'{current_prefix}'")
 
-    # === PHASE 2: EXTRACTOR ===
     extractor_text = build_extractor_prompt(prompt, current_function)
     input_ids = encode_text(extractor_text)
     prompt_len = len(input_ids)
@@ -298,11 +299,6 @@ def generate_function_call(
                 if token_text.startswith("-") and token_text in prompt:
                     masked[tid] += 4.5
         best_token = int(np.argmax(masked))
-
-        # if debug_flag:
-        #     print(f"Current state: {current_state}, "
-        #           f"best token: {best_token}, "
-        #           f"token text: '{id_to_str.get(best_token, '')}'")
 
         if best_token in extended_quote_tokens:
             best_token = pure_quote_token

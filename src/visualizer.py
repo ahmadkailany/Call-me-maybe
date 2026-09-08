@@ -28,7 +28,7 @@ class DecodingVisualizer(BaseModel):
         header_text = (
             f"[bold yellow]{'STATE':<24}[/bold yellow] | "
             f"[bold cyan]{'ALLOWED':<8}[/bold cyan] | "
-            f"[bold green]{'TOKEN':<10}[/bold green] | "
+            f"[bold green]{'TOKEN':<15}[/bold green] | "
             f"[bold white]ACCUMULATED TOOL NAME[/bold white]"
         )
         self.console.print(header_text)
@@ -52,7 +52,7 @@ class DecodingVisualizer(BaseModel):
         header_text = (
             f"[bold yellow]{'STATE':<24}[/bold yellow] | "
             f"[bold cyan]{'ALLOWED':<8}[/bold cyan] | "
-            f"[bold green]{'TOKEN':<10}[/bold green] | "
+            f"[bold green]{'TOKEN':<15}[/bold green] | "
             f"[bold white]ACCUMULATED JSON[/bold white]"
         )
         self.console.print(header_text)
@@ -74,13 +74,13 @@ class DecodingVisualizer(BaseModel):
         self.console.print(
             f"[yellow]{state[:24]:<24}[/yellow] | "
             f"[cyan]{allowed_count:<8}[/cyan] | "
-            f"[bold green]{repr(token_str)[:10]:<10}[/bold green] | "
+            f"[bold green]{repr(token_str)[:15]:<15}[/bold green] | "
             f"[dim white]{trunc_acc}[/dim white]"
         )
 
     def print_footer(self, final_json: str) -> None:
         """Displays syntax-highlighted JSON completion panel."""
-        self.console.print("[dim]" + "-" * 76 + "[/dim]")
+        self.console.print("[dim]" + "-" * 96 + "[/dim]")
         syntax = Syntax(
             final_json,
             "json",

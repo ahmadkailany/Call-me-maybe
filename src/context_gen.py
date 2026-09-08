@@ -73,6 +73,11 @@ Output: {"prompt": "Replace all vowels in 'Programming is fun' with asterisks",
         Input: "Greet shrek"
         Output: {"prompt": "Greet shrek",
         "name": "fn_greet", "parameters": {"name": "shrek"}}
+
+        Input: "Format template: Hello {user}'s profile!"
+        Output: {"prompt": "Format template: Hello {user}'s profile!",
+        "name": "fn_format_template",
+        "parameters": {"template": "Hello {user}'s profile!"}}
        """
 
     system_prompt += (

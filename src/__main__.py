@@ -1,12 +1,10 @@
-"""Execution orchestrator and CLI entry point for LLM function calling."""
-
 import argparse
 import json
 import os
 import sys
 import time
 from typing import Any
-from llm_sdk.llm_sdk import Small_LLM_Model
+from llm_sdk import Small_LLM_Model  # type: ignore[attr-defined]
 from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
@@ -120,7 +118,6 @@ def main() -> None:
     console.print("[bold blue]Starting generation pipeline...[/bold blue]\n")
     final_results: list[dict[str, Any]] = []
 
-    # Configure summary table with dedicated execution time column
     summary_table = Table(title="Execution Summary", border_style="blue")
     summary_table.add_column("Prompt", style="cyan")
     summary_table.add_column("Routed Tool", style="magenta")
@@ -141,7 +138,6 @@ def main() -> None:
         prompt_start_time = time.perf_counter()
 
         try:
-            # Move generation INSIDE the try block
             raw_result_str = generate_function_call(
                 llm=llm,
                 prompt=test_case.prompt,
@@ -155,13 +151,18 @@ def main() -> None:
             parsed_json = json.loads(raw_result_str)
             func_name = parsed_json.get("name", "UNKNOWN")
             raw_params: dict[str, Any] = parsed_json.get("parameters", {})
-
+            current_function = next(
+                (f for f in functions if f.name == func_name), None)
             formatted_params: dict[str, Any] = {}
             for key, val in raw_params.items():
-                if isinstance(val, bool):
-                    formatted_params[key] = val
-                elif isinstance(val, (int, float)):
-                    formatted_params[key] = float(val)
+                if current_function and key in current_function.parameters:
+                    exp_t = current_function.parameters[key].type.lower()
+                    if exp_t == "number" and isinstance(val, (int, float)):
+                        formatted_params[key] = float(val)
+                    elif exp_t == "boolean" and isinstance(val, (int, bool)):
+                        formatted_params[key] = bool(val)
+                    else:
+                        formatted_params[key] = val
                 else:
                     formatted_params[key] = val
 
@@ -185,7 +186,6 @@ def main() -> None:
                 "[green]✔ Pass[/green]",
             )
 
-        # Catch your custom hallucination guardrail
         except ValueError as exc:
             elapsed_seconds = time.perf_counter() - prompt_start_time
             console.print(f"[bold red]Hallucination Guard:[/bold red]"
